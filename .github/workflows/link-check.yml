@@ -1,0 +1,50 @@
+name: Link Check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**.md'
+      - 'index.html'
+      - 'shared/**'
+      - '.github/workflows/link-check.yml'
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 8 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: link-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check-links:
+    name: Detect Broken Links
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run lychee link checker
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: >-
+            --verbose
+            --no-progress
+            --accept 200..299,301,302,429
+            --exclude 'http://localhost'
+            --exclude 'http://127.0.0.1'
+            --exclude 'https://fonts.googleapis.com'
+            --exclude 'https://fonts.gstatic.com'
+            --exclude 'https://www.youtube-nocookie.com/embed'
+            --exclude 'https://i.ytimg.com'
+            --exclude 'https://api.github.com'
+            --exclude 'mailto:'
+            '**/*.md' 'index.html' 'shared/media.ts' 'shared/curriculum.ts'
+          fail: true

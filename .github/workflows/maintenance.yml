@@ -1,0 +1,83 @@
+name: Scheduled Maintenance
+
+on:
+  schedule:
+    - cron: '0 5 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  health-check:
+    name: Weekly Platform Health Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Run typecheck, tests & build
+        run: |
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Check core public assets
+        run: |
+          MISSING=0
+          for asset in \
+            "public/assets/aistudio/WhatsApp_Image_2026-07-21_at_17.38.19_854980fe.jpeg" \
+            "public/assets/aistudio/professional_Personal_Cloud_Server_d726e12c.png" \
+            "public/assets/aistudio/Journal_Search_MCP_Expanded_Visual_Technical_Documentation_Harivasan_K_d5bd195b.pdf" \
+            "public/assets/aistudio/Design_and_Development_of_an_Intelligent_Multi-Agent_AI_Assistant_Using_Retrieval-Augmented_Generation__RAG__and_Model_Context_Protocol__MCP__8676316f.pdf"; do
+            if [ ! -f "$asset" ]; then
+              echo "::error::Missing asset: $asset"
+              MISSING=1
+            fi
+          done
+          exit "$MISSING"
+
+      - name: Publish maintenance summary
+        run: |
+          {
+            echo "### Weekly maintenance passed"
+            echo "- Typecheck: OK"
+            echo "- Tests: OK"
+            echo "- Production build: OK"
+            echo "- Public assets (logo, PDFs, blueprint): OK"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  stale:
+    name: Manage Stale Issues & PRs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Mark inactive issues and PRs as stale
+        uses: actions/stale@v9
+        with:
+          days-before-issue-stale: 60
+          days-before-issue-close: 14
+          days-before-pr-stale: 30
+          days-before-pr-close: 14
+          stale-issue-label: stale
+          stale-pr-label: stale
+          exempt-issue-labels: pinned,security,enhancement
+          exempt-pr-labels: pinned,security,dependencies

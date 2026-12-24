@@ -1,0 +1,9 @@
+# Default owner for AIMultiNexa
+* @harivasan1
+
+# Security rules and workflow automation
+/firestore.rules @harivasan1
+/.github/ @harivasan1
+/vercel.json @harivasan1
+/api/ @harivasan1
+/server/ @harivasan1

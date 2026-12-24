@@ -1,0 +1,440 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Helpers (Evaluation order: Auth -> Static -> DB)
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlug(slug) {
+      return slug is string && slug.size() > 0 && slug.size() <= 200 && slug.matches('^[a-z0-9\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoundedStringArray(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 300));
+    }
+
+    function isValidStatus(status) {
+      return status in ['Available', 'In progress', 'Planned'];
+    }
+
+    function isValidLevel(level) {
+      return level in ['Beginner', 'Intermediate', 'Advanced'];
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'aimultinexa@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints (called on both create and update)
+    // ---------------------------------------------------------
+    function isValidAdminRecord(data) {
+      return data.email is string && data.email.size() > 3 && data.email.size() <= 200
+        && data.grantedAt is timestamp;
+    }
+
+    function isValidProfile(data, uid) {
+      return data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() > 3 && data.email.size() <= 200
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.role == 'learner'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidModule(data) {
+      return isValidId(data.id)
+        && data.number is int && data.number >= 1 && data.number <= 10
+        && isValidSlug(data.slug)
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 160
+        && data.shortTitle is string && data.shortTitle.size() > 0 && data.shortTitle.size() <= 60
+        && data.summary is string && data.summary.size() > 0 && data.summary.size() <= 800
+        && isBoundedStringArray(data.focusAreas, 10)
+        && isValidStatus(data.status)
+        && data.published is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLearningPath(data) {
+      return isValidId(data.id)
+        && isValidSlug(data.slug)
+        && isValidId(data.moduleId)
+        && isValidSlug(data.moduleSlug)
+        && data.moduleTitle is string && data.moduleTitle.size() > 0 && data.moduleTitle.size() <= 160
+        && data.moduleNumber is int && data.moduleNumber >= 1 && data.moduleNumber <= 10
+        && isValidLevel(data.level)
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 160
+        && data.summary is string && data.summary.size() > 0 && data.summary.size() <= 800
+        && isBoundedStringArray(data.prerequisites, 12)
+        && isBoundedStringArray(data.outcomes, 12)
+        && data.featured is bool
+        && isValidStatus(data.status)
+        && data.published is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCourse(data) {
+      return isValidId(data.id)
+        && isValidSlug(data.slug)
+        && isValidId(data.moduleId)
+        && isValidLevel(data.level)
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 160
+        && data.summary is string && data.summary.size() > 0 && data.summary.size() <= 800
+        && isValidStatus(data.status)
+        && data.published is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLesson(data) {
+      return isValidId(data.id)
+        && isValidSlug(data.slug)
+        && isValidId(data.moduleId)
+        && isValidId(data.pathId)
+        && data.order is int && data.order >= 1 && data.order <= 500
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.summary is string && data.summary.size() > 0 && data.summary.size() <= 800
+        && isValidStatus(data.status)
+        && data.published is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPathLesson(data) {
+      return isValidId(data.id)
+        && isValidId(data.pathId)
+        && isValidId(data.lessonId)
+        && data.order is int && data.order >= 1 && data.order <= 500
+        && data.published is bool;
+    }
+
+    function isValidProject(data) {
+      return isValidId(data.id)
+        && isValidSlug(data.slug)
+        && isValidId(data.moduleId)
+        && isValidId(data.pathId)
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.summary is string && data.summary.size() > 0 && data.summary.size() <= 800
+        && isBoundedStringArray(data.deliverables, 12)
+        && isValidStatus(data.status)
+        && data.published is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPost(data) {
+      return isValidId(data.id)
+        && isValidSlug(data.slug)
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.excerpt is string && data.excerpt.size() > 0 && data.excerpt.size() <= 500
+        && data.body is string && data.body.size() > 0 && data.body.size() <= 20000
+        && isValidId(data.authorUid)
+        && data.status in ['Draft', 'Published']
+        && data.published is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEnrollment(data) {
+      return isValidId(data.id)
+        && isValidId(data.userId)
+        && isValidId(data.pathId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLessonProgress(data) {
+      return isValidId(data.id)
+        && isValidId(data.userId)
+        && isValidId(data.lessonId)
+        && isValidId(data.pathId)
+        && data.completed is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAssistantUsage(data) {
+      return isValidId(data.id)
+        && isValidId(data.userId)
+        && data.day is string && data.day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.count is int && data.count >= 0 && data.count <= 1000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSystemMeta(data) {
+      return data.initialized is bool
+        && data.version is int && data.version >= 1 && data.version <= 1000
+        && data.modulesCount is int && data.modulesCount >= 0 && data.modulesCount <= 100
+        && data.pathsCount is int && data.pathsCount >= 0 && data.pathsCount <= 500
+        && data.lessonsCount is int && data.lessonsCount >= 0 && data.lessonsCount <= 5000
+        && data.projectsCount is int && data.projectsCount >= 0 && data.projectsCount <= 500
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Collection Match Blocks
+    // ---------------------------------------------------------
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isBootstrappedAdmin()
+        && isValidAdminRecord(incoming())
+        && incoming().keys().hasAll(['email', 'grantedAt'])
+        && incoming().keys().hasOnly(['email', 'grantedAt'])
+        && incoming().grantedAt == request.time;
+      allow update: if isValidId(uid) && isBootstrappedAdmin()
+        && isValidAdminRecord(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'grantedAt'])
+        && incoming().grantedAt == request.time;
+      allow delete: if isValidId(uid) && isBootstrappedAdmin();
+    }
+
+    match /profiles/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isVerified() && isOwner(uid)
+        && isValidProfile(incoming(), uid)
+        && incoming().keys().hasAll(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'displayName', 'email', 'photoUrl', 'role', 'createdAt', 'updatedAt'])
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) && isVerified() && isValidProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']))
+          || (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']))
+        );
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    match /modules/{moduleId} {
+      allow get: if isValidId(moduleId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create: if isValidId(moduleId) && isAdmin()
+        && isValidModule(incoming())
+        && incoming().id == moduleId
+        && incoming().keys().hasAll(['id', 'number', 'slug', 'title', 'shortTitle', 'summary', 'focusAreas', 'status', 'published', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'number', 'slug', 'title', 'shortTitle', 'summary', 'focusAreas', 'status', 'published', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(moduleId) && isAdmin()
+        && isValidModule(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['number', 'slug', 'title', 'shortTitle', 'summary', 'focusAreas', 'status', 'published', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(moduleId) && isAdmin();
+    }
+
+    match /paths/{pathId} {
+      allow get: if isValidId(pathId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create: if isValidId(pathId) && isAdmin()
+        && isValidLearningPath(incoming())
+        && incoming().id == pathId
+        && incoming().keys().hasAll(['id', 'slug', 'moduleId', 'moduleSlug', 'moduleTitle', 'moduleNumber', 'level', 'title', 'summary', 'prerequisites', 'outcomes', 'featured', 'status', 'published', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'slug', 'moduleId', 'moduleSlug', 'moduleTitle', 'moduleNumber', 'level', 'title', 'summary', 'prerequisites', 'outcomes', 'featured', 'status', 'published', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(pathId) && isAdmin()
+        && isValidLearningPath(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['slug', 'moduleId', 'moduleSlug', 'moduleTitle', 'moduleNumber', 'level', 'title', 'summary', 'prerequisites', 'outcomes', 'featured', 'status', 'published', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(pathId) && isAdmin();
+    }
+
+    match /courses/{courseId} {
+      allow get: if isValidId(courseId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create: if isValidId(courseId) && isAdmin()
+        && isValidCourse(incoming())
+        && incoming().id == courseId
+        && incoming().keys().hasAll(['id', 'slug', 'moduleId', 'level', 'title', 'summary', 'status', 'published', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'slug', 'moduleId', 'level', 'title', 'summary', 'status', 'published', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(courseId) && isAdmin()
+        && isValidCourse(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['slug', 'moduleId', 'level', 'title', 'summary', 'status', 'published', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(courseId) && isAdmin();
+    }
+
+    match /lessons/{lessonId} {
+      allow get: if isValidId(lessonId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create: if isValidId(lessonId) && isAdmin()
+        && isValidLesson(incoming())
+        && incoming().id == lessonId
+        && incoming().keys().hasAll(['id', 'slug', 'moduleId', 'pathId', 'order', 'title', 'summary', 'status', 'published', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'slug', 'moduleId', 'pathId', 'order', 'title', 'summary', 'status', 'published', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(lessonId) && isAdmin()
+        && isValidLesson(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['slug', 'moduleId', 'pathId', 'order', 'title', 'summary', 'status', 'published', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(lessonId) && isAdmin();
+    }
+
+    match /path_lessons/{pathLessonId} {
+      allow get: if isValidId(pathLessonId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create: if isValidId(pathLessonId) && isAdmin()
+        && isValidPathLesson(incoming())
+        && incoming().id == pathLessonId
+        && incoming().keys().hasAll(['id', 'pathId', 'lessonId', 'order', 'published'])
+        && incoming().keys().hasOnly(['id', 'pathId', 'lessonId', 'order', 'published']);
+      allow update: if isValidId(pathLessonId) && isAdmin()
+        && isValidPathLesson(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['pathId', 'lessonId', 'order', 'published']);
+      allow delete: if isValidId(pathLessonId) && isAdmin();
+    }
+
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create: if isValidId(projectId) && isAdmin()
+        && isValidProject(incoming())
+        && incoming().id == projectId
+        && incoming().keys().hasAll(['id', 'slug', 'moduleId', 'pathId', 'title', 'summary', 'deliverables', 'status', 'published', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'slug', 'moduleId', 'pathId', 'title', 'summary', 'deliverables', 'status', 'published', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(projectId) && isAdmin()
+        && isValidProject(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['slug', 'moduleId', 'pathId', 'title', 'summary', 'deliverables', 'status', 'published', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(projectId) && isAdmin();
+    }
+
+    match /posts/{postId} {
+      allow get: if isValidId(postId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create: if isValidId(postId) && isAdmin()
+        && isValidPost(incoming())
+        && incoming().id == postId
+        && incoming().authorUid == request.auth.uid
+        && incoming().keys().hasAll(['id', 'slug', 'title', 'excerpt', 'body', 'authorUid', 'status', 'published', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'slug', 'title', 'excerpt', 'body', 'authorUid', 'status', 'published', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(postId) && isAdmin()
+        && isValidPost(incoming())
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['slug', 'title', 'excerpt', 'body', 'status', 'published', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(postId) && isAdmin();
+    }
+
+    match /enrollments/{enrollmentId} {
+      allow get: if isValidId(enrollmentId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(enrollmentId) && isVerified()
+        && isValidEnrollment(incoming())
+        && incoming().id == enrollmentId
+        && incoming().userId == request.auth.uid
+        && incoming().keys().hasAll(['id', 'userId', 'pathId', 'createdAt'])
+        && incoming().keys().hasOnly(['id', 'userId', 'pathId', 'createdAt'])
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/paths/$(incoming().pathId));
+      allow update: if false;
+      allow delete: if isValidId(enrollmentId) && isVerified() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    match /lesson_progress/{progressId} {
+      allow get: if isValidId(progressId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(progressId) && isVerified()
+        && isValidLessonProgress(incoming())
+        && incoming().id == progressId
+        && incoming().userId == request.auth.uid
+        && incoming().keys().hasAll(['id', 'userId', 'lessonId', 'pathId', 'completed', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'userId', 'lessonId', 'pathId', 'completed', 'updatedAt'])
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/lessons/$(incoming().lessonId));
+      allow update: if isValidId(progressId) && isVerified()
+        && isValidLessonProgress(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().lessonId == existing().lessonId
+        && incoming().pathId == existing().pathId
+        && (existing().userId == request.auth.uid || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(progressId) && isVerified() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    match /assistant_usage/{usageId} {
+      allow get: if isValidId(usageId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(usageId) && isAdmin()
+        && isValidAssistantUsage(incoming())
+        && incoming().id == usageId
+        && incoming().keys().hasAll(['id', 'userId', 'day', 'count', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'userId', 'day', 'count', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(usageId) && isAdmin()
+        && isValidAssistantUsage(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().day == existing().day
+        && incoming().diff(existing()).affectedKeys().hasOnly(['count', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(usageId) && isAdmin();
+    }
+
+    match /system_meta/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if false;
+      allow create: if isValidId(docId) && isAdmin()
+        && isValidSystemMeta(incoming())
+        && incoming().keys().hasAll(['initialized', 'version', 'modulesCount', 'pathsCount', 'lessonsCount', 'projectsCount', 'updatedAt'])
+        && incoming().keys().hasOnly(['initialized', 'version', 'modulesCount', 'pathsCount', 'lessonsCount', 'projectsCount', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) && isAdmin()
+        && isValidSystemMeta(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['initialized', 'version', 'modulesCount', 'pathsCount', 'lessonsCount', 'projectsCount', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}

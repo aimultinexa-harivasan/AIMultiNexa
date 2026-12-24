@@ -1,0 +1,6 @@
+{
+  "name": "AIMultiNexa",
+  "description": "AIMultiNexa — AI • CODE • IMPACT. Global AI and technology learning platform built by K. Harivasan featuring structured roadmaps, project-based learning, and open-source repositories.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
