@@ -203,6 +203,18 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidEnquiry(data) {
+      return isValidId(data.id)
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.email is string && data.email.size() > 3 && data.email.size() <= 200
+        && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && data.subject is string && data.subject.size() > 0 && data.subject.size() <= 160
+        && data.message is string && data.message.size() >= 5 && data.message.size() <= 2000
+        && data.status in ['New', 'In review', 'Replied']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ---------------------------------------------------------
     // Collection Match Blocks
     // ---------------------------------------------------------
@@ -435,6 +447,30 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['initialized', 'version', 'modulesCount', 'pathsCount', 'lessonsCount', 'projectsCount', 'updatedAt'])
         && incoming().updatedAt == request.time;
       allow delete: if false;
+    }
+
+    match /enquiries/{enquiryId} {
+      allow get: if isValidId(enquiryId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(enquiryId)
+        && isValidEnquiry(incoming())
+        && incoming().id == enquiryId
+        && incoming().status == 'New'
+        && incoming().keys().hasAll(['id', 'name', 'email', 'subject', 'message', 'status', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'name', 'email', 'subject', 'message', 'status', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(enquiryId) && isAdmin()
+        && isValidEnquiry(incoming())
+        && incoming().id == existing().id
+        && incoming().name == existing().name
+        && incoming().email == existing().email
+        && incoming().subject == existing().subject
+        && incoming().message == existing().message
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(enquiryId) && isAdmin();
     }
   }
 }

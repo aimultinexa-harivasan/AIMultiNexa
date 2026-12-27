@@ -1,5 +1,6 @@
 import { ExternalLink } from 'lucide-react';
 import { BRAND, BUILD_PHASES } from '@shared/curriculum';
+import { EnquiryForm } from '@/src/components/EnquiryForm';
 import { useDocumentMeta } from '@/src/hooks/useDocumentMeta';
 
 export function AboutPage() {
@@ -65,6 +66,29 @@ export function AboutPage() {
           </ul>
         </section>
       </div>
+
+      <section
+        id="enquiry"
+        aria-labelledby="enquiry-heading"
+        className="mt-16 grid gap-8 rounded-xl border border-[#DDE1F0] bg-white p-7 sm:p-10 lg:grid-cols-[0.85fr_1.15fr] dark:border-[#202A52] dark:bg-[#0B1437]"
+      >
+        <div>
+          <p className="text-xs font-medium tracking-[0.12em] text-[#2563EB] dark:text-[#AA88FF]">
+            Contact & Enquiries
+          </p>
+          <h2
+            id="enquiry-heading"
+            className="mt-2 font-display text-2xl font-bold tracking-tight text-[#0B1437] sm:text-3xl dark:text-white"
+          >
+            Send an enquiry
+          </h2>
+          <p className="mt-3 text-sm leading-relaxed text-[#525B7A] dark:text-[#A3ABCC]">
+            Have a question about a learning path, want to collaborate on technical content, or need help with a resource? Submit your enquiry here and it will be delivered directly to the admin inbox.
+          </p>
+        </div>
+
+        <EnquiryForm />
+      </section>
 
       <section aria-labelledby="roadmap-heading" className="mt-16">
         <h2

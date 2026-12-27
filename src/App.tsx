@@ -13,6 +13,7 @@ import { LibraryPage } from './pages/LibraryPage';
 import { ResourcesPage } from './pages/ResourcesPage';
 import { BlogPage } from './pages/BlogPage';
 import { AboutPage } from './pages/AboutPage';
+import { AdminPage } from './pages/AdminPage';
 import { LoginPage } from './pages/LoginPage';
 import { PhasePlaceholderPage } from './pages/PhasePlaceholderPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -27,10 +28,17 @@ const queryClient = new QueryClient({
 });
 
 function ScrollToTop() {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   useEffect(() => {
+    if (hash) {
+      const target = document.getElementById(hash.slice(1));
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+    }
     window.scrollTo({ top: 0, behavior: 'auto' });
-  }, [pathname]);
+  }, [pathname, hash]);
   return null;
 }
 
@@ -114,16 +122,7 @@ export default function App() {
                     />
                   }
                 />
-                <Route
-                  path="/admin"
-                  element={
-                    <PhasePlaceholderPage
-                      title="Admin studio"
-                      phase={4}
-                      description="Role-verified content management for creating, previewing, publishing, and deleting courses, lessons, projects, and posts is planned for Phase 4."
-                    />
-                  }
-                />
+                <Route path="/admin" element={<AdminPage />} />
 
                 {/* Phase 5: AI Assistant */}
                 <Route

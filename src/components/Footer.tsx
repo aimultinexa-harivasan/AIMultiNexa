@@ -43,9 +43,9 @@ export function Footer() {
             </h2>
             <ul className="mt-3 space-y-2.5 text-sm text-[#525B7A] dark:text-[#A3ABCC]">
               <li><Link to="/about" className="hover:text-[#2563EB] dark:hover:text-[#AA88FF]">About</Link></li>
+              <li><Link to="/about#enquiry" className="hover:text-[#2563EB] dark:hover:text-[#AA88FF]">Enquiry</Link></li>
               <li><Link to="/blog" className="hover:text-[#2563EB] dark:hover:text-[#AA88FF]">Technical Blog</Link></li>
-              <li><Link to="/assistant" className="hover:text-[#2563EB] dark:hover:text-[#AA88FF]">AI Assistant</Link></li>
-              <li><Link to="/dashboard" className="hover:text-[#2563EB] dark:hover:text-[#AA88FF]">Dashboard</Link></li>
+              <li><Link to="/admin" className="hover:text-[#2563EB] dark:hover:text-[#AA88FF]">Admin</Link></li>
             </ul>
           </div>
 

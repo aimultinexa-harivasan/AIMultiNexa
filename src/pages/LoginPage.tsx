@@ -151,12 +151,26 @@ export function LoginPage() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-              <Link
-                to="/paths"
-                className="brand-gradient inline-flex min-h-[42px] items-center rounded-lg px-5 text-sm font-semibold text-white"
-              >
-                Explore roadmaps
-              </Link>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {isAdmin && (
+                  <Link
+                    to="/admin"
+                    className="brand-gradient inline-flex min-h-[42px] items-center rounded-lg px-5 text-sm font-semibold text-white"
+                  >
+                    Admin enquiries
+                  </Link>
+                )}
+                <Link
+                  to="/paths"
+                  className={`inline-flex min-h-[42px] items-center rounded-lg px-5 text-sm font-semibold ${
+                    isAdmin
+                      ? 'border border-[#DDE1F0] bg-white text-[#0B1437] dark:border-[#202A52] dark:bg-[#070C24] dark:text-white'
+                      : 'brand-gradient text-white'
+                  }`}
+                >
+                  Explore roadmaps
+                </Link>
+              </div>
               <button
                 type="button"
                 onClick={signOut}

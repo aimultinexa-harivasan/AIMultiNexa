@@ -203,6 +203,22 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["initialized", "version", "modulesCount", "pathsCount", "lessonsCount", "projectsCount", "updatedAt"]
+    },
+    "Enquiry": {
+      "title": "Enquiry",
+      "description": "Visitor enquiry submitted from the About page. Public write-only create; admin-only read, status update, and delete.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200, "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$" },
+        "subject": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["New", "In review", "Replied"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "email", "subject", "message", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -257,6 +273,10 @@
     "/system_meta/{docId}": {
       "schema": { "$ref": "#/entities/SystemMeta" },
       "description": "Seed completion sentinel readable publicly and writable only by admins."
+    },
+    "/enquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/Enquiry" },
+      "description": "Publicly creatable visitor enquiries containing PII (name, email, message); strictly readable, updatable, and deletable by admins only."
     }
   }
 }
