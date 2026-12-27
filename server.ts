@@ -17,6 +17,18 @@ const isProduction = process.env.NODE_ENV === 'production';
 async function startServer() {
   const app = createApiApp({ enableCsp: isProduction });
 
+  // Serve Google Search Console HTML verification files verbatim before SPA fallback
+  const publicDir = path.resolve(__dirname, 'public');
+  app.get(/^\/google[a-zA-Z0-9]+\.html$/, (req, res, next) => {
+    const fileName = req.path.slice(1);
+    const candidate = path.join(publicDir, fileName);
+    if (fs.existsSync(candidate)) {
+      res.type('text/html; charset=utf-8').sendFile(candidate);
+      return;
+    }
+    next();
+  });
+
   if (!isProduction) {
     const vite = await createViteServer({
       server: { middlewareMode: true },

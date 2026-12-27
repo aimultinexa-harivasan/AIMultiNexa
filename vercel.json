@@ -9,7 +9,7 @@
       "destination": "/api"
     },
     {
-      "source": "/((?!api/|assets/).*)",
+      "source": "/((?!api/|assets/|google[a-zA-Z0-9]+\\.html$).*)",
       "destination": "/index.html"
     }
   ],
