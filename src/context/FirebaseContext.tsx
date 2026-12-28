@@ -9,6 +9,9 @@ import {
 } from 'react';
 import {
   onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut as firebaseSignOut,
   type User,
@@ -39,6 +42,10 @@ interface FirebaseContextValue {
   syncError: string | null;
   lastSeedSummary: SeedSummary | null;
   signInWithGoogle: () => Promise<void>;
+  signInWithEmail: (email: string, password: string) => Promise<void>;
+  sendPasswordReset: (email: string) => Promise<void>;
+  sendVerificationEmail: () => Promise<void>;
+  refreshUser: () => Promise<void>;
   signOut: () => Promise<void>;
   runCollectionSetup: () => Promise<void>;
 }
@@ -164,6 +171,28 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     await signInWithPopup(auth, googleProvider);
   }, []);
 
+  const signInWithEmail = useCallback(async (email: string, password: string) => {
+    setSyncError(null);
+    await signInWithEmailAndPassword(auth, email.trim(), password);
+  }, []);
+
+  const sendPasswordReset = useCallback(async (email: string) => {
+    await sendPasswordResetEmail(auth, email.trim());
+  }, []);
+
+  const sendVerificationEmail = useCallback(async () => {
+    if (!auth.currentUser) return;
+    await sendEmailVerification(auth.currentUser);
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    if (!auth.currentUser) return;
+    await auth.currentUser.reload();
+    // Refresh token so Firestore security rules see updated email_verified claim
+    await auth.currentUser.getIdToken(true);
+    setUser(auth.currentUser);
+  }, []);
+
   const signOut = useCallback(async () => {
     await firebaseSignOut(auth);
   }, []);
@@ -179,6 +208,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       syncError,
       lastSeedSummary,
       signInWithGoogle,
+      signInWithEmail,
+      sendPasswordReset,
+      sendVerificationEmail,
+      refreshUser,
       signOut,
       runCollectionSetup,
     }),
@@ -192,6 +225,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       syncError,
       lastSeedSummary,
       signInWithGoogle,
+      signInWithEmail,
+      sendPasswordReset,
+      sendVerificationEmail,
+      refreshUser,
       signOut,
       runCollectionSetup,
     ],

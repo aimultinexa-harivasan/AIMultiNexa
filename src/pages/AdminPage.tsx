@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   collection,
@@ -12,7 +12,10 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import {
+  Eye,
+  EyeOff,
   Inbox,
+  LogOut,
   Mail,
   RefreshCw,
   Search,
@@ -26,7 +29,7 @@ import {
   type EnquiryStatus,
 } from '@shared/enquiry';
 import { useFirebase } from '@/src/context/FirebaseContext';
-import { db, handleFirestoreError, OperationType } from '@/src/lib/firebase';
+import { ADMIN_EMAIL, db, handleFirestoreError, OperationType } from '@/src/lib/firebase';
 import { useDocumentMeta } from '@/src/hooks/useDocumentMeta';
 
 function toDateOrNull(value: unknown): Date | null {
@@ -56,15 +59,57 @@ function isEnquiryStatus(value: unknown): value is EnquiryStatus {
   return typeof value === 'string' && (ENQUIRY_STATUSES as readonly string[]).includes(value);
 }
 
+function mapFirebaseAuthError(err: unknown): string {
+  const code =
+    err && typeof err === 'object' && 'code' in err
+      ? String((err as { code: unknown }).code)
+      : '';
+  switch (code) {
+    case 'auth/operation-not-allowed':
+      return 'Email/Password sign-in is not enabled yet. Turn it on in Firebase Console → Authentication → Sign-in method.';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Invalid email or password.';
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+    case 'auth/too-many-requests':
+      return 'Too many failed attempts. Please wait a few minutes and try again.';
+    case 'auth/user-disabled':
+      return 'This account has been disabled.';
+    default:
+      return err instanceof Error ? err.message : 'Unable to sign in right now.';
+  }
+}
+
 type StatusFilter = 'All' | EnquiryStatus;
 
 export function AdminPage() {
   useDocumentMeta({
-    title: `Admin Enquiries — ${BRAND.name}`,
-    description: 'Private admin console to review and manage visitor enquiries submitted on AIMultiNexa.',
+    title: `Admin — ${BRAND.name}`,
+    description: 'Private administrator console.',
+    robots: 'noindex, nofollow',
   });
 
-  const { user, authReady, isAdmin, signInWithGoogle } = useFirebase();
+  const {
+    user,
+    authReady,
+    isAdmin,
+    signInWithEmail,
+    sendPasswordReset,
+    sendVerificationEmail,
+    refreshUser,
+    signOut,
+  } = useFirebase();
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const [resettingPassword, setResettingPassword] = useState(false);
+  const [resetMessage, setResetMessage] = useState<string | null>(null);
+  const [verificationSent, setVerificationSent] = useState(false);
+  const [verifyingAction, setVerifyingAction] = useState(false);
 
   const [enquiries, setEnquiries] = useState<EnquiryRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -73,7 +118,10 @@ export function AdminPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [signingIn, setSigningIn] = useState(false);
+
+  const isUnverifiedAdminEmail = Boolean(
+    user && !user.emailVerified && user.email?.toLowerCase() === ADMIN_EMAIL,
+  );
 
   const loadEnquiries = useCallback(async () => {
     if (!isAdmin) return;
@@ -117,6 +165,72 @@ export function AdminPage() {
       loadEnquiries();
     }
   }, [authReady, isAdmin, loadEnquiries]);
+
+  const handleEmailSignIn = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError(null);
+    setResetMessage(null);
+
+    if (!email.trim() || !password) {
+      setError('Please enter both your email and password.');
+      return;
+    }
+
+    setSigningIn(true);
+    try {
+      await signInWithEmail(email, password);
+      setPassword('');
+    } catch (err) {
+      setError(mapFirebaseAuthError(err));
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handlePasswordReset = async () => {
+    setError(null);
+    setResetMessage(null);
+
+    if (!email.trim()) {
+      setError('Enter your admin email address first, then click Forgot password.');
+      return;
+    }
+
+    setResettingPassword(true);
+    try {
+      await sendPasswordReset(email);
+      setResetMessage('If an account exists for that email, a password reset link has been sent.');
+    } catch (err) {
+      setError(mapFirebaseAuthError(err));
+    } finally {
+      setResettingPassword(false);
+    }
+  };
+
+  const handleSendVerification = async () => {
+    setVerifyingAction(true);
+    setError(null);
+    try {
+      await sendVerificationEmail();
+      setVerificationSent(true);
+    } catch (err) {
+      setError(mapFirebaseAuthError(err));
+    } finally {
+      setVerifyingAction(false);
+    }
+  };
+
+  const handleRefreshVerification = async () => {
+    setVerifyingAction(true);
+    setError(null);
+    try {
+      await refreshUser();
+    } catch (err) {
+      setError(mapFirebaseAuthError(err));
+    } finally {
+      setVerifyingAction(false);
+    }
+  };
 
   const handleStatusChange = async (id: string, nextStatus: EnquiryStatus) => {
     setUpdatingId(id);
@@ -162,18 +276,6 @@ export function AdminPage() {
     }
   };
 
-  const handleSignIn = async () => {
-    setSigningIn(true);
-    setError(null);
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to complete Google sign-in.');
-    } finally {
-      setSigningIn(false);
-    }
-  };
-
   const counts = useMemo(() => {
     const result: Record<StatusFilter, number> = {
       All: enquiries.length,
@@ -204,7 +306,7 @@ export function AdminPage() {
   if (!authReady) {
     return (
       <main className="mx-auto max-w-[1440px] px-6 pt-32 pb-24 sm:px-10">
-        <p className="text-sm text-[#525B7A] dark:text-[#A3ABCC]">Checking admin access...</p>
+        <p className="text-sm text-[#525B7A] dark:text-[#A3ABCC]">Checking session...</p>
       </main>
     );
   }
@@ -212,27 +314,160 @@ export function AdminPage() {
   if (!user) {
     return (
       <main className="mx-auto max-w-[1440px] px-6 pt-32 pb-24 sm:px-10">
+        <div className="mx-auto max-w-md rounded-xl border border-[#DDE1F0] bg-white p-8 sm:p-10 dark:border-[#202A52] dark:bg-[#0B1437]">
+          <ShieldCheck className="h-6 w-6 text-[#2563EB] dark:text-[#AA88FF]" aria-hidden="true" />
+          <h1 className="mt-3 font-display text-2xl font-bold tracking-tight text-[#0B1437] dark:text-white">
+            Admin sign in
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-[#525B7A] dark:text-[#A3ABCC]">
+            Private area. Sign in with your administrator credentials.
+          </p>
+
+          <form onSubmit={handleEmailSignIn} noValidate className="mt-6 space-y-4">
+            <div>
+              <label
+                htmlFor="admin-email"
+                className="block text-sm font-medium text-[#0B1437] dark:text-white"
+              >
+                Email
+              </label>
+              <input
+                id="admin-email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Enter admin email"
+                className="mt-1.5 h-11 w-full rounded-lg border border-[#DDE1F0] bg-white px-3.5 text-sm text-[#0B1437] placeholder:text-[#525B7A]/60 focus:border-[#2563EB] focus:outline-none dark:border-[#202A52] dark:bg-[#070C24] dark:text-white dark:placeholder:text-[#A3ABCC]/60 dark:focus:border-[#AA88FF]"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="admin-password"
+                  className="block text-sm font-medium text-[#0B1437] dark:text-white"
+                >
+                  Password
+                </label>
+                <button
+                  type="button"
+                  onClick={handlePasswordReset}
+                  disabled={signingIn || resettingPassword}
+                  className="text-xs font-medium text-[#2563EB] hover:underline disabled:opacity-60 dark:text-[#AA88FF] cursor-pointer"
+                >
+                  {resettingPassword ? 'Sending...' : 'Forgot password?'}
+                </button>
+              </div>
+              <div className="relative mt-1.5">
+                <input
+                  id="admin-password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter password"
+                  className="h-11 w-full rounded-lg border border-[#DDE1F0] bg-white pr-11 pl-3.5 text-sm text-[#0B1437] placeholder:text-[#525B7A]/60 focus:border-[#2563EB] focus:outline-none dark:border-[#202A52] dark:bg-[#070C24] dark:text-white dark:placeholder:text-[#A3ABCC]/60 dark:focus:border-[#AA88FF]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute top-1/2 right-2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-[#525B7A] hover:text-[#0B1437] dark:text-[#A3ABCC] dark:hover:text-white cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+
+            {resetMessage && (
+              <p
+                role="status"
+                className="rounded-lg border border-[#DDE1F0] bg-[#F7F8FC] px-3.5 py-2.5 text-xs text-[#0B1437] dark:border-[#202A52] dark:bg-[#070C24] dark:text-white"
+              >
+                {resetMessage}
+              </p>
+            )}
+
+            {error && (
+              <p
+                role="alert"
+                className="rounded-lg border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs text-red-900 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
+              >
+                {error}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={signingIn || resettingPassword}
+              className="brand-gradient inline-flex min-h-[44px] w-full items-center justify-center rounded-lg px-5 text-sm font-semibold text-white transition-opacity hover:opacity-95 disabled:opacity-60 cursor-pointer"
+            >
+              {signingIn ? 'Signing in...' : 'Sign in'}
+            </button>
+          </form>
+        </div>
+      </main>
+    );
+  }
+
+  if (isUnverifiedAdminEmail) {
+    return (
+      <main className="mx-auto max-w-[1440px] px-6 pt-32 pb-24 sm:px-10">
         <div className="mx-auto max-w-lg rounded-xl border border-[#DDE1F0] bg-white p-8 sm:p-10 dark:border-[#202A52] dark:bg-[#0B1437]">
           <ShieldCheck className="h-6 w-6 text-[#2563EB] dark:text-[#AA88FF]" aria-hidden="true" />
           <h1 className="mt-3 font-display text-2xl font-bold tracking-tight text-[#0B1437] dark:text-white">
-            Admin sign-in required
+            Verify your admin email
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-[#525B7A] dark:text-[#A3ABCC]">
-            Sign in with the verified admin Google account to view and manage enquiries submitted on the About page.
+            For security, Firestore rules require a verified email address before reading enquiries.
           </p>
+
+          {verificationSent && (
+            <p
+              role="status"
+              className="mt-4 rounded-lg border border-[#DDE1F0] bg-[#F7F8FC] px-4 py-3 text-sm text-[#0B1437] dark:border-[#202A52] dark:bg-[#070C24] dark:text-white"
+            >
+              Verification email sent. Open the link in your inbox, then click Refresh status.
+            </p>
+          )}
+
           {error && (
             <p role="alert" className="mt-4 text-sm text-red-600 dark:text-red-400">
               {error}
             </p>
           )}
-          <button
-            type="button"
-            onClick={handleSignIn}
-            disabled={signingIn}
-            className="brand-gradient mt-6 inline-flex min-h-[44px] w-full items-center justify-center rounded-lg px-5 text-sm font-semibold text-white transition-opacity hover:opacity-95 disabled:opacity-60 cursor-pointer"
-          >
-            {signingIn ? 'Opening Google Sign-In...' : 'Continue with Google'}
-          </button>
+
+          <div className="mt-6 flex flex-wrap gap-3">
+            <button
+              type="button"
+              disabled={verifyingAction}
+              onClick={handleSendVerification}
+              className="brand-gradient inline-flex min-h-[42px] items-center rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-60 cursor-pointer"
+            >
+              Send verification email
+            </button>
+            <button
+              type="button"
+              disabled={verifyingAction}
+              onClick={handleRefreshVerification}
+              className="inline-flex min-h-[42px] items-center rounded-lg border border-[#DDE1F0] bg-white px-4 text-sm font-medium text-[#0B1437] dark:border-[#202A52] dark:bg-[#070C24] dark:text-white cursor-pointer"
+            >
+              Refresh status
+            </button>
+            <button
+              type="button"
+              onClick={signOut}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-[#DDE1F0] bg-white px-4 text-sm font-medium text-[#0B1437] dark:border-[#202A52] dark:bg-[#070C24] dark:text-white cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              Sign out
+            </button>
+          </div>
         </div>
       </main>
     );
@@ -244,17 +479,27 @@ export function AdminPage() {
         <div className="mx-auto max-w-lg rounded-xl border border-[#DDE1F0] bg-white p-8 sm:p-10 dark:border-[#202A52] dark:bg-[#0B1437]">
           <ShieldCheck className="h-6 w-6 text-[#525B7A] dark:text-[#A3ABCC]" aria-hidden="true" />
           <h1 className="mt-3 font-display text-2xl font-bold tracking-tight text-[#0B1437] dark:text-white">
-            Admin access only
+            Access restricted
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-[#525B7A] dark:text-[#A3ABCC]">
-            You are signed in as <span className="font-medium text-[#0B1437] dark:text-white">{user.email}</span>. Only the authorized administrator account can read submitted enquiries.
+            This account does not have administrator permissions to view enquiries.
           </p>
-          <Link
-            to="/about#enquiry"
-            className="mt-6 inline-flex min-h-[42px] items-center rounded-lg border border-[#DDE1F0] bg-white px-4 text-sm font-medium text-[#0B1437] hover:border-[#2563EB]/60 dark:border-[#202A52] dark:bg-[#070C24] dark:text-white dark:hover:border-[#AA88FF]/60"
-          >
-            Back to About page
-          </Link>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={signOut}
+              className="brand-gradient inline-flex min-h-[42px] items-center gap-1.5 rounded-lg px-4 text-sm font-semibold text-white cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              Sign out
+            </button>
+            <Link
+              to="/"
+              className="inline-flex min-h-[42px] items-center rounded-lg border border-[#DDE1F0] bg-white px-4 text-sm font-medium text-[#0B1437] dark:border-[#202A52] dark:bg-[#070C24] dark:text-white"
+            >
+              Go home
+            </Link>
+          </div>
         </div>
       </main>
     );
@@ -265,7 +510,7 @@ export function AdminPage() {
       <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
         <div>
           <p className="text-xs font-medium tracking-[0.12em] text-[#2563EB] dark:text-[#AA88FF]">
-            Admin Console
+            Private Admin Console
           </p>
           <h1 className="hero-headline-balance mt-2 font-display text-3xl font-bold tracking-tight text-[#0B1437] sm:text-4xl dark:text-white">
             Enquiries inbox
@@ -275,15 +520,25 @@ export function AdminPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={loadEnquiries}
-          disabled={loading}
-          className="inline-flex min-h-[40px] items-center gap-2 self-start rounded-lg border border-[#DDE1F0] bg-white px-4 text-sm font-medium text-[#0B1437] whitespace-nowrap shrink-0 transition-colors hover:border-[#2563EB]/60 disabled:opacity-60 dark:border-[#202A52] dark:bg-[#0B1437] dark:text-white dark:hover:border-[#AA88FF]/60 cursor-pointer"
-        >
-          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-          Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 self-start">
+          <button
+            type="button"
+            onClick={loadEnquiries}
+            disabled={loading}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#DDE1F0] bg-white px-4 text-sm font-medium text-[#0B1437] whitespace-nowrap shrink-0 transition-colors hover:border-[#2563EB]/60 disabled:opacity-60 dark:border-[#202A52] dark:bg-[#0B1437] dark:text-white dark:hover:border-[#AA88FF]/60 cursor-pointer"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={signOut}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#DDE1F0] bg-white px-4 text-sm font-medium text-[#0B1437] whitespace-nowrap shrink-0 transition-colors hover:border-[#2563EB]/60 dark:border-[#202A52] dark:bg-[#0B1437] dark:text-white dark:hover:border-[#AA88FF]/60 cursor-pointer"
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+            Sign out
+          </button>
+        </div>
       </div>
 
       <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

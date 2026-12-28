@@ -59,9 +59,7 @@ export function LoginPage() {
         ) : !user ? (
           <>
             <p className="mt-3 text-sm leading-relaxed text-[#525B7A] dark:text-[#A3ABCC]">
-              Sign in with your Google account. When the admin account (
-              <span className="font-medium text-[#0B1437] dark:text-white">aimultinexa@gmail.com</span>
-              ) signs in for the first time, all Firestore curriculum collections are created and populated automatically.
+              Sign in with your Google account to sync your learner profile. Curriculum collections are automatically initialized when an authorized administrator signs in.
             </p>
 
             {authError && (

@@ -29,6 +29,24 @@ async function startServer() {
     next();
   });
 
+  app.get('/robots.txt', (_req, res, next) => {
+    const candidate = path.join(publicDir, 'robots.txt');
+    if (fs.existsSync(candidate)) {
+      res.type('text/plain; charset=utf-8').sendFile(candidate);
+      return;
+    }
+    next();
+  });
+
+  app.get('/sitemap.xml', (_req, res, next) => {
+    const candidate = path.join(publicDir, 'sitemap.xml');
+    if (fs.existsSync(candidate)) {
+      res.type('application/xml; charset=utf-8').sendFile(candidate);
+      return;
+    }
+    next();
+  });
+
   if (!isProduction) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
